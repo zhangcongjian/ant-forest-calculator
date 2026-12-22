@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蚂蚁森林翻倍卡混合卡包最优替换计算器</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif; background: #f5f6fa; color: #2c3e50; line-height: 1.6; padding: 20px; }
+.container { max-width: 960px; margin: 0 auto; }
+h1 { text-align: center; margin-bottom: 8px; font-size: 22px; }
+.subtitle { text-align: center; color: #7f8c8d; font-size: 13px; margin-bottom: 20px; }
+.card { background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); padding: 20px; margin-bottom: 16px; }
+.card h2 { font-size: 16px; margin-bottom: 12px; border-left: 4px solid #3498db; padding-left: 10px; }
+label { display: inline-block; min-width: 80px; font-size: 13px; color: #555; }
+input, select { padding: 5px 8px; border: 1px solid #ddd; border-radius: 5px; font-size: 14px; width: 100px; }
+input[type=number] { width: 90px; }
+.row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.btn { padding: 8px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; transition: .2s; }
+.btn-primary { background: #3498db; color: #fff; }
+.btn-primary:hover { background: #2980b9; }
+.btn-primary:disabled { background: #bdc3c7; cursor: not-allowed; }
+.btn-add { background: #2ecc71; color: #fff; padding: 5px 14px; font-size: 13px; }
+.btn-del { background: #e74c3c; color: #fff; border: none; border-radius: 4px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
+.inv-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.inv-table th { background: #ecf0f1; padding: 6px 8px; text-align: left; font-weight: 600; }
+.inv-table td { padding: 6px 8px; border-bottom: 1px solid #eee; }
+.inv-table input, .inv-table select { width: auto; padding: 3px 6px; }
+.mode-tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+.mode-tab { padding: 8px 16px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; font-weight: 600; background: #ecf0f1; border: none; }
+.mode-tab.active { background: #3498db; color: #fff; }
+.result-box { background: #2c3e50; color: #ecf0f1; border-radius: 8px; padding: 16px; font-family: 'Cascadia Code','Consolas',monospace; font-size: 13px; line-height: 1.7; overflow-x: auto; white-space: pre-wrap; max-height: 600px; overflow-y: auto; }
+.result-box .step-num { color: #f1c40f; font-weight: bold; }
+.result-box .step-action { color: #2ecc71; }
+.result-box .step-wait { color: #e74c3c; }
+.result-box .step-summary { color: #3498db; font-weight: bold; margin-top: 8px; }
+.result-box .step-final { color: #f1c40f; font-weight: bold; margin-top: 8px; border-top: 1px solid #555; padding-top: 8px; }
+.hint { font-size: 12px; color: #95a5a6; margin-top: 6px; }
+.compare-box { display: flex; gap: 16px; }
+.compare-item { flex: 1; text-align: center; padding: 12px; border-radius: 8px; }
+.compare-item.nowait { background: #e8f8f5; }
+.compare-item.wait { background: #fef9e7; }
+.compare-item .num { font-size: 28px; font-weight: bold; }
+.compare-item .num.nowait { color: #27ae60; }
+.compare-item .num.wait { color: #f39c12; }
+.compare-item .label { font-size: 13px; color: #7f8c8d; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🐜 蚂蚁森林翻倍卡混合卡包最优替换计算器</h1>
+<p class="subtitle">记忆化DFS · 两种模式 · 最大化2倍卡累计停留时间</p>
+
+<div class="card">
+  <h2>规则说明</h2>
+  <div style="font-size:13px;color:#555;line-height:1.8">
+    <b>接替前上限</b>(当前旧卡剩余天数不得超过对应上限才能替换):<br>
+    2.0倍卡 → 45天 ｜ 1.5倍卡 → 162天 ｜ 1.3倍卡 → 263天 ｜ 1.2倍卡 → 390天 ｜ 1.1倍卡 → 770天<br>
+    <b>替换公式</b>:最终有效期 = round(旧卡天数 × (旧倍数-1) ÷ (新倍数-1) + 新卡天数)<br>
+    <b>核心限制</b>:每次替换必须用不同倍数的卡(同倍数不能连续使用);分钟/小时先换算成天再代入公式
+  </div>
+</div>
+
+<div class="card">
+  <h2>当前生效卡</h2>
+  <div class="row">
+    <label>倍数</label>
+    <select id="curMult">
+      <option value="2.0">2.0倍</option>
+      <option value="1.5">1.5倍</option>
+      <option value="1.3">1.3倍</option>
+      <option value="1.2">1.2倍</option>
+      <option value="1.1" selected>1.1倍</option>
+    </select>
+    <label style="margin-left:12px">剩余</label>
+    <input type="number" id="curDays" value="770" step="1" min="0" style="width:70px"><span style="font-size:13px;margin:0 4px">天</span>
+    <input type="number" id="curHours" value="0" step="1" min="0" max="23" style="width:50px"><span style="font-size:13px;margin-left:4px">小时</span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>背包卡片</h2>
+  <table class="inv-table">
+    <thead><tr><th>倍数</th><th>单张时长</th><th>单位</th><th>张数</th><th></th></tr></thead>
+    <tbody id="invBody"></tbody>
+  </table>
+  <button class="btn btn-add" onclick="addRow()" style="margin-top:8px">+ 添加卡片组</button>
+</div>
+
+<div class="card">
+  <h2>求解</h2>
+  <div class="compare-box">
+    <div class="compare-item nowait">
+      <div class="num nowait" id="numNowait">—</div>
+      <div class="label">不等待模式 · 2倍卡累计最长(天)</div>
+    </div>
+    <div class="compare-item wait">
+      <div class="num wait" id="numWait">—</div>
+      <div class="label">允许等待模式 · 2倍卡累计最长(天)</div>
+    </div>
+  </div>
+  <button class="btn btn-primary" id="solveBtn" onclick="solve()" style="margin-top:14px;width:100%;padding:12px">开始计算</button>
+  <p class="hint" id="solveHint"></p>
+</div>
+
+<div class="card">
+  <div class="mode-tabs">
+    <button class="mode-tab active" onclick="showResult('nowait',this)">不等待模式</button>
+    <button class="mode-tab" onclick="showResult('wait',this)">允许等待模式</button>
+  </div>
+  <div class="result-box" id="resultBox">点击「开始计算」查看结果</div>
+</div>
+</div>
+
+<script>
+// ===================== 规则常量 =====================
+const MAX_LIMIT = { '1.1': 770, '1.2': 390, '1.3': 263, '1.5': 162, '2.0': 45 };
+const MULTS = ['2.0', '1.5', '1.3', '1.2', '1.1'];
+
+function standardRound(val) { return Math.round(val * 1440) / 1440; }
+function fmtDays(days) {
+  if (days === undefined || days === null || isNaN(days)) return '—';
+  const totalMin = Math.round(days * 1440);
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
+  const m = totalMin % 60;
+  let s = '';
+  if (d > 0) s += d + '天';
+  if (h > 0 || d > 0) s += h + '小时';
+  if (m > 0 && d === 0) s += m + '分钟';
+  if (s === '') s = '0小时';
+  return s;
+}
+function toDays(duration, unit) {
+  if (unit === 'minute') return duration / 1440.0;
+  if (unit === 'hour') return duration / 24.0;
+  return parseFloat(duration);
+}
+
+// ===================== 背包行管理 =====================
+let rowCount = 0;
+function addRow(mult, duration, unit, count) {
+  mult = mult || '1.5'; duration = duration || 3; unit = unit || 'day'; count = count || 10;
+  rowCount++;
+  const tbody = document.getElementById('invBody');
+  const tr = document.createElement('tr');
+  tr.innerHTML =
+    '<td><select class="inv-mult">' + MULTS.map(function(m){return '<option value="'+m+'" '+(m===mult?'selected':'')+'>'+m+'倍</option>';}).join('') + '</select></td>' +
+    '<td><input type="number" class="inv-dur" value="'+duration+'" step="0.001" min="0" style="width:80px"></td>' +
+    '<td><select class="inv-unit"><option value="day" '+(unit==='day'?'selected':'')+'>天</option><option value="hour" '+(unit==='hour'?'selected':'')+'>小时</option><option value="minute" '+(unit==='minute'?'selected':'')+'>分钟</option></select></td>' +
+    '<td><input type="number" class="inv-count" value="'+count+'" min="1" style="width:60px"></td>' +
+    '<td><button class="btn-del" onclick="this.parentElement.parentElement.remove()">删除</button></td>';
+  tbody.appendChild(tr);
+}
+
+// ===================== 解析输入 =====================
+function parseInput() {
+  const curMult = parseFloat(document.getElementById('curMult').value);
+  const d = parseFloat(document.getElementById('curDays').value) || 0;
+  const h = parseFloat(document.getElementById('curHours').value) || 0;
+  const curDays = d + h / 24;
+  const cards = [];
+  document.querySelectorAll('#invBody tr').forEach(function(tr, idx) {
+    const mult = parseFloat(tr.querySelector('.inv-mult').value);
+    const dur = parseFloat(tr.querySelector('.inv-dur').value);
+    const unit = tr.querySelector('.inv-unit').value;
+    const count = parseInt(tr.querySelector('.inv-count').value);
+    cards.push({ mult: mult, days: toDays(dur, unit), count: count, origDur: dur, origUnit: unit, name: mult + '倍卡(' + dur + (unit==='day'?'天':unit==='hour'?'小时':'分钟') + ')' });
+  });
+  return { curMult: curMult, curDays: curDays, cards: cards };
+}
+
+// ===================== 记忆化DFS =====================
+// 返回 { max2x: 2倍卡累计最长天数, path: 操作步骤数组 }
+// 状态: (cur_mult, cur_days, counts)
+function solve(curMult, curDays, cards, allowWait) {
+  const nTypes = cards.length;
+  const memo = new Map();
+  let dpCalls = 0;
+  const DP_LIMIT = 3000000;
+
+  function dfs(curMult, curDays, counts) {
+    dpCalls++;
+    if (dpCalls > DP_LIMIT) return { max2x: -Infinity, path: [] };
+
+    const stateKey = curMult + '|' + Math.round(curDays * 1e6) + '|' + counts.join(',');
+    if (memo.has(stateKey)) return memo.get(stateKey);
+
+    // 基础收益: 如果当前是2x且不再操作, 能享受 curDays 天2x
+    let bestTotal2x = (curMult === 2.0) ? curDays : 0.0;
+    let bestPath = [];
+
+    // 动作1: 直接替换(不等待)
+    const canReplaceNow = (curMult === 0) || (curDays <= MAX_LIMIT[curMult] + 1e-9);
+    if (canReplaceNow) {
+      for (let i = 0; i < nTypes; i++) {
+        if (counts[i] > 0) {
+          const card = cards[i];
+          const newMult = card.mult;
+          if (newMult === curMult) continue; // 同倍不能替换
+
+          let nextDays;
+          if (curMult === 0) {
+            nextDays = standardRound(card.days);
+            if (nextDays === 0) nextDays = card.days;
+          } else {
+            const rawNext = curDays * (curMult - 1.0) / (newMult - 1.0) + card.days;
+            nextDays = standardRound(rawNext);
+          }
+
+          const nextCounts = counts.slice();
+          nextCounts[i]--;
+
+          const sub = dfs(newMult, nextDays, nextCounts);
+          if (sub.max2x > bestTotal2x) {
+            bestTotal2x = sub.max2x;
+            const stepDesc = '🔄 直接点击 使用1张[' + card.name + '] → 变为' + newMult + '倍卡 (' + fmtDays(nextDays) + ')';
+            bestPath = [stepDesc].concat(sub.path);
+          }
+        }
+      }
+    }
+
+    // 动作2: 等待自然消耗
+    if (allowWait && curMult !== 0 && curDays > 0) {
+      const limit = MAX_LIMIT[curMult];
+      const targets = new Set();
+
+      // 节点A: 当前超限,等到上限门槛
+      if (curDays > limit) targets.add(limit);
+      // 节点B: 如果是2x且>45,等到45
+      if (curMult === 2.0 && curDays > 45) targets.add(45.0);
+      // 节点C: 完全用完归零
+      targets.add(0.0);
+
+      const sortedTargets = Array.from(targets).sort((a, b) => b - a);
+      for (const targetDays of sortedTargets) {
+        if (targetDays < curDays - 1e-9) {
+          const waitDur = curDays - targetDays;
+          const earnedWhileWaiting = (curMult === 2.0) ? waitDur : 0.0;
+          const nextM = (targetDays === 0) ? 0 : curMult;
+
+          const sub = dfs(nextM, targetDays, counts);
+          const total2x = earnedWhileWaiting + sub.max2x;
+          if (total2x > bestTotal2x) {
+            bestTotal2x = total2x;
+            let stepDesc;
+            if (targetDays === 0) {
+              stepDesc = '⏳ 自然等待 等待' + fmtDays(waitDur) + ' 直至' + curMult + '倍卡归零';
+            } else {
+              stepDesc = '⏳ 自然等待 等待' + fmtDays(waitDur) + ',使' + curMult + '倍卡降至' + fmtDays(targetDays);
+              if (earnedWhileWaiting > 0) stepDesc += '(期间已享' + fmtDays(earnedWhileWaiting) + '2倍)';
+            }
+            bestPath = [stepDesc].concat(sub.path);
+          }
+        }
+      }
+    }
+
+    const result = { max2x: bestTotal2x, path: bestPath };
+    memo.set(stateKey, result);
+    return result;
+  }
+
+  const initCounts = cards.map(c => c.count);
+  const result = dfs(curMult, curDays, initCounts);
+  result.dpCalls = dpCalls;
+  result.limited = dpCalls >= DP_LIMIT;
+  return result;
+}
+
+// ===================== 格式化输出 =====================
+function formatResult(result, allowWait) {
+  const lines = [];
+  lines.push('━━━ ' + (allowWait ? '允许等待' : '不等待') + '模式 · 操作步骤 ━━━');
+  lines.push('');
+  lines.push('▶ 2倍卡累计最长时间: ' + fmtDays(result.max2x));
+  lines.push('');
+  result.path.forEach((step, idx) => {
+    lines.push('<span class="step-num">[' + (idx+1) + ']</span> ' + step);
+  });
+  if (result.path.length === 0) {
+    lines.push('  (无需操作,当前已是2倍卡或无法到达2倍卡)');
+  }
+  if (result.limited) {
+    lines.push('');
+    lines.push('<span class="step-wait">⚠️ 状态空间超限(' + result.dpCalls + '次调用),结果可能非最优</span>');
+  }
+  return lines.join('\n');
+}
+
+// ===================== 主求解(用Web Worker避免卡死) =====================
+let lastResults = {};
+
+// Worker代码(内联)
+const workerCode = `
+const MAX_LIMIT = { '1.1': 770, '1.2': 390, '1.3': 263, '1.5': 162, '2.0': 45 };
+function standardRound(val) { return Math.round(val * 1440) / 1440; }
+function fmtDays(days) { if(days===undefined||days===null||isNaN(days)) return '—'; var tm=Math.round(days*1440); var d=Math.floor(tm/1440); var h=Math.floor((tm%1440)/60); var m=tm%60; var s=''; if(d>0) s+=d+'天'; if(h>0||d>0) s+=h+'小时'; if(m>0&&d===0) s+=m+'分钟'; if(s==='') s='0小时'; return s; }
+
+function solve(curMult, curDays, cards, allowWait) {
+  const nTypes = cards.length;
+  const memo = new Map();
+  let calls = 0;
+  const DP_LIMIT = 3000000;
+  function dfs(curMult, curDays, counts) {
+    calls++;
+    if (calls > DP_LIMIT) return { max2x: -Infinity, path: [] };
+    const sk = curMult + '|' + Math.round(curDays * 1e6) + '|' + counts.join(',');
+    if (memo.has(sk)) return memo.get(sk);
+    let best2x = (curMult === 2.0) ? curDays : 0.0;
+    let bestPath = [];
+    const canReplace = (curMult === 0) || (curDays <= MAX_LIMIT[curMult] + 1e-9);
+    if (canReplace) {
+      for (let i = 0; i < nTypes; i++) {
+        if (counts[i] > 0) {
+          const card = cards[i]; const nm = card.mult;
+          if (nm === curMult) continue;
+          let nextDays;
+          if (curMult === 0) { nextDays = standardRound(card.days); if (nextDays === 0) nextDays = card.days; }
+          else { nextDays = standardRound(curDays * (curMult - 1.0) / (nm - 1.0) + card.days); }
+          const nc = counts.slice(); nc[i]--;
+          const sub = dfs(nm, nextDays, nc);
+          if (sub.max2x > best2x) {
+            best2x = sub.max2x;
+            const stepDesc = '🔄 直接点击 使用1张[' + card.name + '] \\u2192 变为' + nm + '倍卡 (' + fmtDays(nextDays) + ')';
+            bestPath = [stepDesc].concat(sub.path);
+          }
+        }
+      }
+    }
+    if (allowWait && curMult !== 0 && curDays > 0) {
+      const limit = MAX_LIMIT[curMult];
+      const targets = new Set();
+      if (curDays > limit) targets.add(limit);
+      if (curMult === 2.0 && curDays > 45) targets.add(45.0);
+      targets.add(0.0);
+      const sorted = Array.from(targets).sort((a, b) => b - a);
+      for (const t of sorted) {
+        if (t < curDays - 1e-9) {
+          const wd = curDays - t;
+          const earned = (curMult === 2.0) ? wd : 0.0;
+          const nm = (t === 0) ? 0 : curMult;
+          const sub = dfs(nm, t, counts);
+          const total = earned + sub.max2x;
+          if (total > best2x) {
+            best2x = total;
+            let stepDesc;
+            if (t === 0) {
+              stepDesc = '⏳ 自然等待 等待' + fmtDays(wd) + ' 直至' + curMult + '倍卡归零';
+            } else {
+              stepDesc = '⏳ 自然等待 等待' + fmtDays(wd) + ',使' + curMult + '倍卡降至' + fmtDays(t);
+              if (earned > 0) stepDesc += '(期间已享' + fmtDays(earned) + '2倍)';
+            }
+            bestPath = [stepDesc].concat(sub.path);
+          }
+        }
+      }
+    }
+    const r = { max2x: best2x, path: bestPath };
+    memo.set(sk, r);
+    return r;
+  }
+  const init = cards.map(c => c.count);
+  const result = dfs(curMult, curDays, init);
+  result.dpCalls = calls;
+  result.limited = calls >= DP_LIMIT;
+  return result;
+}
+
+self.onmessage = function(e) {
+  const { curMult, curDays, cards, allowWait } = e.data;
+  const result = solve(curMult, curDays, cards, allowWait);
+  self.postMessage(result);
+};
+`;
+
+let worker = null;
+let workerFailed = false;
+function getWorker() {
+  if (workerFailed) return null;
+  if (!worker) {
+    try {
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      worker = new Worker(URL.createObjectURL(blob));
+    } catch(e) {
+      workerFailed = true;
+      return null;
+    }
+  }
+  return worker;
+}
+
+// 主线程fallback: 直接同步计算
+function solveSync(curMult, curDays, cards, allowWait) {
+  const MAX_LIMIT2 = { '1.1': 770, '1.2': 390, '1.3': 263, '1.5': 162, '2.0': 45 };
+  function standardRound2(val) { return Math.round(val * 1440) / 1440; }
+  function fmtDays(days) { if(days===undefined||days===null||isNaN(days)) return '—'; var tm=Math.round(days*1440); var d=Math.floor(tm/1440); var h=Math.floor((tm%1440)/60); var m=tm%60; var s=''; if(d>0) s+=d+'天'; if(h>0||d>0) s+=h+'小时'; if(m>0&&d===0) s+=m+'分钟'; if(s==='') s='0小时'; return s; }
+  const nTypes = cards.length;
+  const memo = new Map();
+  let calls = 0;
+  const DP_LIMIT = 3000000;
+  function dfs(curMult, curDays, counts) {
+    calls++;
+    if (calls > DP_LIMIT) return { max2x: -Infinity, path: [] };
+    const sk = curMult + '|' + Math.round(curDays * 1e6) + '|' + counts.join(',');
+    if (memo.has(sk)) return memo.get(sk);
+    let best2x = (curMult === 2.0) ? curDays : 0.0;
+    let bestPath = [];
+    const canReplace = (curMult === 0) || (curDays <= MAX_LIMIT2[curMult] + 1e-9);
+    if (canReplace) {
+      for (let i = 0; i < nTypes; i++) {
+        if (counts[i] > 0) {
+          const card = cards[i]; const nm = card.mult;
+          if (nm === curMult) continue;
+          let nextDays;
+          if (curMult === 0) { nextDays = standardRound2(card.days); if (nextDays === 0) nextDays = card.days; }
+          else { nextDays = standardRound2(curDays * (curMult - 1.0) / (nm - 1.0) + card.days); }
+          const nc = counts.slice(); nc[i]--;
+          const sub = dfs(nm, nextDays, nc);
+          if (sub.max2x > best2x) {
+            best2x = sub.max2x;
+            const stepDesc = '🔄 直接点击 使用1张[' + card.name + '] → 变为' + nm + '倍卡 (' + fmtDays(nextDays) + ')';
+            bestPath = [stepDesc].concat(sub.path);
+          }
+        }
+      }
+    }
+    if (allowWait && curMult !== 0 && curDays > 0) {
+      const limit = MAX_LIMIT2[curMult];
+      const targets = new Set();
+      if (curDays > limit) targets.add(limit);
+      if (curMult === 2.0 && curDays > 45) targets.add(45.0);
+      targets.add(0.0);
+      const sorted = Array.from(targets).sort((a, b) => b - a);
+      for (const t of sorted) {
+        if (t < curDays - 1e-9) {
+          const wd = curDays - t;
+          const earned = (curMult === 2.0) ? wd : 0.0;
+          const nm = (t === 0) ? 0 : curMult;
+          const sub = dfs(nm, t, counts);
+          const total = earned + sub.max2x;
+          if (total > best2x) {
+            best2x = total;
+            let stepDesc;
+            if (t === 0) {
+              stepDesc = '⏳ 自然等待 等待' + fmtDays(wd) + ' 直至' + curMult + '倍卡归零';
+            } else {
+              stepDesc = '⏳ 自然等待 等待' + fmtDays(wd) + ',使' + curMult + '倍卡降至' + fmtDays(t);
+              if (earned > 0) stepDesc += '(期间已享' + fmtDays(earned) + '2倍)';
+            }
+            bestPath = [stepDesc].concat(sub.path);
+          }
+        }
+      }
+    }
+    const r = { max2x: best2x, path: bestPath };
+    memo.set(sk, r);
+    return r;
+  }
+  const init = cards.map(c => c.count);
+  const result = dfs(curMult, curDays, init);
+  result.dpCalls = calls;
+  result.limited = calls >= DP_LIMIT;
+  return result;
+}
+
+function solve() {
+  const btn = document.getElementById('solveBtn');
+  btn.disabled = true;
+  btn.textContent = '计算中...';
+  btn.style.background = '#e74c3c';
+  document.getElementById('solveHint').textContent = '⏳ 计算中,请稍候...';
+  document.getElementById('numNowait').textContent = '⏳';
+  document.getElementById('numWait').textContent = '⏳';
+  document.getElementById('resultBox').innerHTML = '<span style="color:#f39c12">⏳ 计算中,页面可能短暂卡顿,请稍候...</span>';
+
+  const { curMult, curDays, cards } = parseInput();
+
+  // 用 requestAnimationFrame 确保"计算中"先渲染出来
+  requestAnimationFrame(function() {
+    requestAnimationFrame(function() {
+      const rNW = solveSync(curMult, curDays, cards, false);
+      document.getElementById('numNowait').textContent = rNW.max2x > 0 ? fmtDays(rNW.max2x) : '—';
+
+      requestAnimationFrame(function() {
+        const rW = solveSync(curMult, curDays, cards, true);
+        document.getElementById('numWait').textContent = rW.max2x > 0 ? fmtDays(rW.max2x) : '—';
+
+        lastResults = {
+          nowait: { result: rNW, text: formatResult(rNW, false) },
+          wait: { result: rW, text: formatResult(rW, true) }
+        };
+
+        btn.disabled = false;
+        btn.textContent = '开始计算';
+        btn.style.background = '';
+        document.getElementById('solveHint').innerHTML = '✅ 计算完成 · 不等待=' + fmtDays(rNW.max2x) + ' / 允许等待=' + fmtDays(rW.max2x) + ((rNW.limited||rW.limited) ? ' · 部分模式状态超限' : '');
+        showResult('nowait', document.querySelector('.mode-tab'));
+      });
+    });
+  });
+}
+
+function showResult(mode, btn) {
+  document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  const box = document.getElementById('resultBox');
+  if (lastResults[mode]) box.innerHTML = lastResults[mode].text;
+  else box.textContent = '请先点击「开始计算」';
+}
+
+// 默认数据
+addRow('1.5', 3, 'day', 10);
+addRow('2.0', 7, 'day', 6);
+addRow('1.1', 5, 'minute', 1);
+</script>
+</body>
+</html>
